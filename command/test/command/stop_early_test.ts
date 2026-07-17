@@ -84,6 +84,33 @@ test("command stopEarly with required argument", async () => {
   assertEquals(literal, ["--literal-arg1"]);
 });
 
+test("command stopEarly parses argument types", async () => {
+  const { args } = await new Command()
+    .throwErrors()
+    .stopEarly()
+    .arguments("<first:number> [rest...:number]")
+    .action(() => {})
+    .parse(["1", "2", "3"]);
+
+  assertEquals(args, [1, 2, 3]);
+});
+
+test("command stopEarly validates argument types", async () => {
+  const cmd = new Command()
+    .throwErrors()
+    .stopEarly()
+    .arguments("<count:number>")
+    .action(() => {});
+
+  await assertRejects(
+    async () => {
+      await cmd.parse(["nope"]);
+    },
+    Error,
+    'Argument "count" must be of type "number", but got "nope".',
+  );
+});
+
 test("command stopEarly missing required argument", async () => {
   const cmd = new Command()
     .throwErrors()

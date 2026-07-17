@@ -112,6 +112,40 @@ test("flags stopEarly with expected arguments", () => {
   assertEquals(literal, ["--literal-arg1"]);
 });
 
+test("flags stopEarly parses argument types", () => {
+  const { args } = parseFlags(["1", "2", "3"], {
+    stopEarly: true,
+    flags: [],
+    args: [{
+      name: "first",
+      type: "number",
+    }, {
+      name: "rest",
+      type: "number",
+      variadic: true,
+      optional: true,
+    }],
+  });
+
+  assertEquals(args, [1, 2, 3]);
+});
+
+test("flags stopEarly validates argument types", () => {
+  assertThrows(
+    () =>
+      parseFlags(["nope"], {
+        stopEarly: true,
+        flags: [],
+        args: [{
+          name: "count",
+          type: "number",
+        }],
+      }),
+    Error,
+    'Argument "count" must be of type "number", but got "nope".',
+  );
+});
+
 test("flags stopEarly missing required argument", () => {
   assertThrows(
     () =>

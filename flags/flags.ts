@@ -352,27 +352,7 @@ function parseArgs<TFlagOptions extends FlagOptions>(
                 continue;
               }
 
-              // Parse argument value
-              if (argDef.list) {
-                args.push(
-                  parseListValue(opts, {
-                    label: "Argument",
-                    name: argDef.name || `arg[${argIndex}]`,
-                    type: argDef.type || "string",
-                    value: currentRaw,
-                    separator: argDef.separator,
-                  }),
-                );
-              } else {
-                args.push(
-                  parseValue(opts, {
-                    label: "Argument",
-                    name: argDef.name || `arg[${argIndex}]`,
-                    type: argDef.type || "string",
-                    value: currentRaw,
-                  }),
-                );
-              }
+              args.push(parseArgValue(opts, argDef, argIndex, currentRaw));
 
               // Increase argsIndex by amount of normalized arguments.
               if (splitCount > 1) {
@@ -411,26 +391,7 @@ function parseArgs<TFlagOptions extends FlagOptions>(
             continue;
           }
 
-          if (argDef.list) {
-            posArgs.push(
-              parseListValue(opts, {
-                label: "Argument",
-                name: argDef.name || `arg[${argIndex}]`,
-                type: argDef.type || "string",
-                value: currentRaw,
-                separator: argDef.separator,
-              }),
-            );
-          } else {
-            posArgs.push(
-              parseValue(opts, {
-                label: "Argument",
-                name: argDef.name || `arg[${argIndex}]`,
-                type: argDef.type || "string",
-                value: currentRaw,
-              }),
-            );
-          }
+          posArgs.push(parseArgValue(opts, argDef, argIndex, currentRaw));
 
           if (!argDef.variadic) {
             argIndex++;
@@ -836,6 +797,24 @@ function parseDefaultType({
   });
 }
 
+function parseArgValue<TFlagOptions extends FlagOptions>(
+  opts: ParseFlagsOptions<TFlagOptions>,
+  argDef: ArgumentOptions,
+  argIndex: number,
+  value: string,
+): unknown {
+  const options = {
+    label: "Argument",
+    name: argDef.name || `arg[${argIndex}]`,
+    type: argDef.type || "string",
+    value,
+  };
+
+  return argDef.list
+    ? parseListValue(opts, { ...options, separator: argDef.separator })
+    : parseValue(opts, options);
+}
+
 function validateArguments<TOptions extends FlagOptions = FlagOptions>(
   ctx: ParseFlagsContext<Record<string, unknown>>,
   opts: ParseFlagsOptions<TOptions>,
@@ -848,14 +827,35 @@ function validateArguments<TOptions extends FlagOptions = FlagOptions>(
   // When parsing stops early, every argument starting from the first non
   // option argument is collected as an unknown argument, so that none of them
   // are parsed as options. They are still the expected positional arguments,
-  // so they are moved over before they are validated. Arguments that exceed
-  // the expected arguments stay where they are and are reported as too many
-  // arguments below.
+  // so they are parsed as such before they are validated, walking the expected
+  // arguments the same way the regular positional parsing does: a variadic
+  // argument keeps consuming values. Arguments that exceed the expected
+  // arguments stay where they are and are reported as too many arguments below.
   if (ctx.stopEarly || ctx.stopOnUnknown) {
-    const isVariadic = opts.args.some((expectedArg) => expectedArg.variadic);
-    const count = isVariadic ? ctx.unknown.length : opts.args.length;
-    ctx.args = ctx.unknown.slice(0, count);
-    ctx.unknown = ctx.unknown.slice(count);
+    const parsedArgs: Array<unknown> = [];
+    let argIndex = 0;
+    let consumed = 0;
+
+    for (const value of ctx.unknown) {
+      const argDef = opts.args[argIndex];
+      if (!argDef) {
+        break;
+      }
+
+      if (argDef.optional && value === "" && !argDef.variadic) {
+        parsedArgs.push(undefined);
+      } else {
+        parsedArgs.push(parseArgValue(opts, argDef, argIndex, value));
+      }
+
+      consumed++;
+      if (!argDef.variadic) {
+        argIndex++;
+      }
+    }
+
+    ctx.args = parsedArgs;
+    ctx.unknown = ctx.unknown.slice(consumed);
   }
 
   const hasDefaults = opts.args.some((arg) => arg.default !== undefined);
